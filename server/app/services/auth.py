@@ -9,6 +9,8 @@ from app.core.security import hash_password, verify_password, create_access_toke
 from app.core.config import settings
 import uuid
 from datetime import datetime, timedelta, timezone
+
+
 async def signup_user(db:AsyncSession, user_data: UserBase) -> User:
     result = await db.execute(
         select(User).where(User.email == user_data.email)
@@ -154,4 +156,51 @@ async def rotate_refresh_token(db: AsyncSession, refresh_token: str) -> dict:
         await db.rollback()
         raise
 
-    
+async def logout_user(db: AsyncSession, refresh_token: str)-> None:
+    token_hash = hash_refresh_token(refresh_token)
+
+    result = await db.execute(
+        select(UserSession).where(UserSession.token_hash == token_hash)
+    )
+
+    old_session = result.scalar_one_or_none()
+
+    if not old_session:
+        return
+    if old_session.revoked_at is not None:
+        return
+
+    now = datetime.now(timezone.utc)
+  
+    await db.execute(
+        update(UserSession).
+            where(
+                UserSession.family_id == old_session.family_id,
+                UserSession.revoked_at.is_(None)
+            ).values(revoked_at=now)
+        )
+
+    try: 
+        await db.commit()
+    except Exception:
+         await db.rollback()
+         raise
+
+    return
+
+async def logout_all_devices(db: AsyncSession, user_id: UUID) -> None:
+    now = datetime.now(timezone.utc)
+    await db.execute(
+           update(UserSession).
+               where(
+                   UserSession.user_id == user_id,
+                   UserSession.revoked_at.is_(None)
+               ).values(revoked_at=now)
+           )
+
+    try: 
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        raise
+
