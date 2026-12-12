@@ -5,6 +5,9 @@ from uuid import UUID
 import jwt 
 from pwdlib import PasswordHash
 from app.core.config import settings
+import json
+import hmac
+from cryptography.fernet import Fernet, InvalidToken
 
 password_hash= PasswordHash.recommended()
 
@@ -37,3 +40,60 @@ def create_refresh_token() -> str:
 
 def hash_refresh_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
+
+def generate_otp()-> str:
+    return f"{secrets.randbelow(900000) + 100000}"
+
+def hash_otp(otp: str) -> str:
+    return hmac.new(
+        settings.SECRET_KEY.encode(),
+        otp.encode(),
+        hashlib.sha256
+    ).hexdigest()
+
+def create_registration_token(email: str, password_hash: str, display_name: str,otp: str) -> str:
+    payload = {
+        "email": email,
+        "password_hash": password_hash,
+        "display_name": display_name,
+        "otp_hash": hash_otp(otp),
+        "action": "registration_pending"
+    }
+
+    registration_token = Fernet(
+        settings.REGISTRATION_TOKEN_KEY.encode()
+    )
+
+    encrypted_token = registration_token.encrypt(
+        json.dumps(payload).encode()
+    )
+
+    return encrypted_token.decode()
+
+
+def verify_registration_token(token: str, otp: str) -> dict:
+
+    registration_token = Fernet(
+        settings.REGISTRATION_TOKEN_KEY.encode()
+    )
+
+    try:
+        decrypted_data = registration_token.decrypt(
+            token.encode(),
+            ttl=900
+        )
+        payload = json.loads(decrypted_data)
+
+    except (InvalidToken, ValueError, json.JSONDecodeError):
+        raise ValueError("Invalid or expired registration token")
+
+    if payload.get("action") != "registration_pending":
+        raise ValueError("Invalid registration token")
+
+    if not hmac.compare_digest(
+        payload["otp_hash"],
+        hash_otp(otp)
+    ):
+        raise ValueError("Invalid verification code")
+
+    return payload
