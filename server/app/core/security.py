@@ -51,13 +51,14 @@ def hash_otp(otp: str) -> str:
         hashlib.sha256
     ).hexdigest()
 
-def create_registration_token(email: str, password_hash: str, display_name: str,otp: str) -> str:
+def create_registration_token(email: str, password_hash: str, display_name: str,otp: str, jti: str) -> str:
     payload = {
         "email": email,
         "password_hash": password_hash,
         "display_name": display_name,
         "otp_hash": hash_otp(otp),
-        "action": "registration_pending"
+        "action": "registration_pending",
+        "jti": jti
     }
 
     registration_token = Fernet(
@@ -87,13 +88,28 @@ def verify_registration_token(token: str, otp: str) -> dict:
     except (InvalidToken, ValueError, json.JSONDecodeError):
         raise ValueError("Invalid or expired registration token")
 
-    if payload.get("action") != "registration_pending":
+    required_fields = {
+        "email",
+        "password_hash",
+        "display_name",
+        "otp_hash",
+        "action",
+        "jti"
+    }
+
+    if (
+        not isinstance(payload, dict)
+        or not required_fields.issubset(payload)
+        or payload["action"] != "registration_pending"
+        or not all(isinstance(payload[field], str) for field in required_fields)
+    ):
         raise ValueError("Invalid registration token")
 
-    if not hmac.compare_digest(
-        payload["otp_hash"],
-        hash_otp(otp)
-    ):
-        raise ValueError("Invalid verification code")
-
     return payload
+
+
+def verify_otp(otp: str, otp_hash: str) -> bool:
+    return hmac.compare_digest(
+        otp_hash,
+        hash_otp(otp)
+    )
