@@ -2,15 +2,17 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import IntegrityError
 from app.models.user import User
+from app.models.registration_token import RegistrationToken
 from app.models.user_session import UserSession
 from app.schemas.user import UserBase
 from app.schemas.auth import LoginRequest
-from app.core.security import hash_password, verify_password, create_access_token, create_refresh_token, hash_refresh_token
+from app.schemas.auth import RegisterRequest
+from app.core.security import hash_password, verify_password, create_access_token, create_refresh_token, hash_refresh_token, generate_otp, create_registration_token
 from app.core.config import settings
 import uuid
 from uuid import UUID
 from datetime import datetime, timedelta, timezone
-
+from app.services.email import send_otp_email
 
 async def signup_user(db:AsyncSession, user_data: UserBase) -> User:
     result = await db.execute(
